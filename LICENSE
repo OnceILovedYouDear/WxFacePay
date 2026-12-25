@@ -1,0 +1,68 @@
+Copyright (c) 2026 WxFacePay. All Rights Reserved.
+
+PROPRIETARY / CLOSED-SOURCE SOFTWARE (WITH AUTHORIZED STORE DISTRIBUTION)
+
+The WxFacePay source code is made publicly readable for reference and security
+transparency only. Public readability is NOT an open source license and grants
+you no right to build, modify, or redistribute, except as explicitly authorized
+below.
+
+PERMITTED, without asking:
+
+  1. read and audit the source code in this repository;
+  2. download official release APKs published and signed by the copyright holder
+     and install them on devices you own, for your own personal, non-commercial
+     use.
+
+AUTHORIZED STORE DISTRIBUTION:
+
+  The copyright holder hereby grants official module repositories and software
+  distribution platforms to which the copyright holder submits WxFacePay a
+  non-exclusive, revocable, royalty-free right to host, list, mirror, display
+  metadata for, and distribute unmodified, officially signed release APKs of
+  WxFacePay verbatim to end users for personal, non-commercial use.
+
+  This store distribution grant is strictly conditioned on:
+    a. distributing the official APK binary verbatim without modifying,
+       repackaging, re-signing, or bundling third-party code;
+    b. preserving the copyright, signature, and third-party license notices
+       (including NOTICE.md and this LICENSE).
+
+NOT PERMITTED, without prior written permission from the copyright holder:
+
+  1. build, compile, assemble, or otherwise produce a binary from this source;
+  2. sign this software, or any build of it, with any key;
+  3. redistribute, mirror, re-upload, or share the Software outside the
+     Authorized Store Distribution channels above, in whole or in part;
+  4. publish modified versions, forks, or repackaged/re-signed builds;
+  5. sell, rent, lease, sublicense, or otherwise commercially exploit the
+     Software;
+  6. rebrand the Software, or remove/alter attribution or licensing notices,
+     in order to present it as your own work;
+  7. strip, disable, or circumvent the licensing, signing, or attribution
+     mechanisms.
+
+Only the official release artifacts signed and published by the copyright
+holder (including copies distributed verbatim through Authorized Store
+Distribution channels) are authorized for installation.
+
+THIRD-PARTY COMPONENTS
+
+The files under app/libs/ are third-party components and are NOT covered by the
+WxFacePay proprietary license above. Each component remains subject to its own
+upstream license and notices (see NOTICE.md):
+
+  1. libxposed-api-102.jar and libxposed-interface-102.jar
+     Originating from io.github.libxposed (https://github.com/libxposed/libxposed),
+     licensed under the Apache License, Version 2.0
+     (https://www.apache.org/licenses/LICENSE-2.0).
+
+NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WxFacePay</string>
+    <string name="xposed_description">WxFacePay：独立微信纯面部支付模块（无硬编码密钥分片加密、仅微信作用域绝不进 SystemUI、强制支付页白名单与默认防误付确认，0 权限无联网）</string>
+</resources>
