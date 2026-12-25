@@ -7,12 +7,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * WeChatPayGuard 强制支付页白名单、高危页永久黑名单、单窗防重入与冷却单测。
+ * WeChatPayGuard 强制支付页白名单（含微信 8.x Kinda 收银台容器）、高危页/上下文永久黑名单、
+ * 单窗防重入与冷却单测。
  */
 public class WeChatPayGuardTest {
 
     @Test
-    public void strictWhitelistAllowsRealPayActivitiesAndRejectsUnknownPages() {
+    public void strictWhitelistAllowsNativeAndKindaPayActivitiesAndRejectsUnknownPages() {
         String[] allowed = {
                 "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
                 "com.tencent.mm.plugin.wallet.pay.ui.WalletPayCustomUI",
@@ -23,19 +24,50 @@ public class WeChatPayGuardTest {
                 "com.tencent.mm.plugin.lite.ui.WxaLiteAppPayTransparentLiteUI",
                 "com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyPrepareUI",
                 "com.tencent.mm.plugin.wallet.balance.ui.WalletBalanceFetchPwdInputUI",
-                "com.tencent.mm.plugin.wallet.balance.ui.lqt.WalletLqtCheckPwdInputDialogUI"
+                "com.tencent.mm.plugin.wallet.balance.ui.lqt.WalletLqtCheckPwdInputDialogUI",
+                // 真机微信 8.0.79 Kinda 支付收银台容器
+                "com.tencent.mm.framework.app.UIPageFragmentActivity",
+                "com.tencent.mm.framework.app.UIPageSheetActivity"
         };
         for (String cls : allowed) {
             assertTrue("Expected whitelist allow: " + cls,
-                    WeChatPayGuard.canTriggerOnActivity(cls, true));
+                    WeChatPayGuard.canTriggerOnActivity(cls, "pageRestoredPage=payDeskMain 请输入支付密码", true));
         }
 
-        // 严格白名单模式必须拒绝未知/非支付页（如聊天页、设置页、小程序普通页）
+        // 严格白名单模式必须拒绝未知/非支付页
         assertFalse(WeChatPayGuard.canTriggerOnActivity("com.tencent.mm.ui.LauncherUI", true));
         assertFalse(WeChatPayGuard.canTriggerOnActivity("com.tencent.mm.plugin.appbrand.ui.AppBrandUI", true));
         assertFalse(WeChatPayGuard.canTriggerOnActivity("com.tencent.mm.ui.RandomInputUI", true));
         assertFalse(WeChatPayGuard.canTriggerOnActivity("", true));
         assertFalse(WeChatPayGuard.canTriggerOnActivity(null, true));
+    }
+
+    @Test
+    public void kindaContainerBlocksSensitiveModifyResetBindPagesByContext() {
+        String kindaCls = "com.tencent.mm.framework.app.UIPageFragmentActivity";
+        assertTrue(WeChatPayGuard.isKindaContainerActivity(kindaCls));
+
+        // 正常收银台上下文 → 放行
+        assertTrue(WeChatPayGuard.canTriggerOnActivity(kindaCls, "payDeskMain 请输入支付密码", true));
+        assertTrue(WeChatPayGuard.canTriggerOnActivity(kindaCls, "", true));
+
+        // 同一 Kinda 容器承载改密/设密/重置/绑卡/实名上下文 → 无论严格/宽松模式全部永久拦截！
+        String[] blockedContexts = {
+                "page=resetPwd 重置支付密码",
+                "ModifyPwdFragment 修改支付密码",
+                "SetPasswordPage 设置支付密码",
+                "忘记支付密码 请验证身份",
+                "请再次输入以确认",
+                "bindCard 添加银行卡",
+                "realName 实名认证",
+                "注销微信支付"
+        };
+        for (String ctx : blockedContexts) {
+            assertFalse("Strict mode must block Kinda context: " + ctx,
+                    WeChatPayGuard.canTriggerOnActivity(kindaCls, ctx, true));
+            assertFalse("Relaxed mode must ALSO block Kinda context: " + ctx,
+                    WeChatPayGuard.canTriggerOnActivity(kindaCls, ctx, false));
+        }
     }
 
     @Test

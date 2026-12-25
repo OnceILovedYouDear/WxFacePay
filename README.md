@@ -3,7 +3,7 @@
 > **闭源专有软件（含官方商店原样分发授权） / Proprietary Closed-Source Software**
 > 本仓库源码仅作公开阅读与安全审计之用，**非开源许可**。未经版权方事先书面授权，禁止第三方自行编译、重签名、修改或二改分发；已授权经版权方提交发布的官方模块商店原样托管并分发版权方签名的官方 Release APK。详见 [LICENSE](LICENSE) 与 [NOTICE.md](NOTICE.md)。
 
-`WxFacePay`（包名 `com.wxfacepay`，当前版本 **`v1.0.0`**）是一款完全独立的纯 Java 17 + libxposed API 102（`exceptionMode=protective`）微信面部验证支付辅助模块，与 SystemUI 动画模块（如 `Siderealocean`）彻底解耦。
+`WxFacePay`（包名 `com.wxfacepay`，当前版本 **`v1.0.1`**）是一款完全独立的纯 Java 17 + libxposed API 102（`exceptionMode=protective`）微信面部验证支付辅助模块，与 SystemUI 动画模块（如 `Siderealocean`）彻底解耦。
 
 ---
 
@@ -19,7 +19,7 @@
    - **防离线清密复活**：采用单调 `configVersion` / `vaultVersion` 与本地脏标记，离线一键清密后重连 LSPosed 会强制覆写清空远端分片，绝不复活旧密文。
 3. **强制微信支付页白名单 + 敏感操作页永久黑名单（`WeChatPayGuard`）**：
    - 在触发 `BiometricPrompt` 前及认证成功填入前**两次强制调用** `WeChatPayGuard.canTriggerOnActivity()`；
-   - 默认强开精准微信支付收银台/转账/红包/小程序支付/零钱提现/零钱通白名单；
+   - 默认强开精准微信支付收银台/转账/红包/小程序支付/零钱提现/零钱通白名单（含微信 8.x Kinda 跨平台收银台容器 `UIPageFragmentActivity` + 页面上下文双重校核）；
    - 修改/设置/重置/忘记密码、绑卡/解绑、实名核验、安全设置页在**任何模式下永久硬拦截**；
    - 结合 `TenpaySecureEditText.EditState.PASSWORD`、`getInputLength() == 0`、单窗防重入令牌与 1.2 秒冷却节流，杜绝误触发与重复弹窗。
 4. **防误付确认模式（默认开启）**：
@@ -41,7 +41,7 @@
 
 ## 安装与使用
 
-1. 下载官方正式签名 APK：`WxFacePay-v1.0.0-release.apk`，核对 SHA-256 与签名证书指纹。
+1. 下载官方正式签名 APK：`WxFacePay-v1.0.1-release.apk`，核对 SHA-256 与签名证书指纹。
 2. 在 LSPosed 管理器（API 102 / LSPosed 2.x）中启用 **WxFacePay**，仅勾选 **`微信 (com.tencent.mm)`** 作用域（切勿与旧 `BioPay` 同时勾选微信）。
 3. 打开 **WxFacePay** 设置页录入 6 位支付密码，按需保持或调整「防误付确认」与「严格白名单」开关，重启一次微信生效。
 4. 如需搭配顶部灵动岛人脸动画，可独立安装并启用 [Siderealocean](https://github.com/OnceILovedYouDear/Siderealocean)（仅勾选 `com.android.systemui` 作用域）。

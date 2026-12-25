@@ -9,16 +9,17 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 微信支付页强制白名单/黑名单门控、单窗防重入、冷却节流与拟人化按键间隔器（纯 Java）。
+ * 微信支付页强制白名单/黑名单门控、Kinda 容器上下文识别、单窗防重入与拟人化按键间隔器（纯 Java）。
  *
- * 与原版的核心安全升级：
- * - canTriggerOnActivity() 必须在拉起 BiometricPrompt 前及认证成功填入前两次强制调用；
- * - 任何修改/设置/找回/重置/绑卡/解绑/实名/注销类页面无论开关如何均永久硬拒绝；
- * - strictWhitelist=true（默认开启）时严格要求精确命中已知微信支付收银台白名单 Activity。
+ * v1.0.1 真机微信 8.0.79 适配：
+ * - 补齐微信 Kinda 跨平台收银台容器 Activity（UIPageFragmentActivity / UIPageSheetActivity /
+ *   UIPageGenericActivity / ModalFragmentActivity，真机转账收银台实证为 UIPageFragmentActivity + payDeskMain）；
+ * - 对 Kinda 容器同步校验页面上下文（topShowFragment / Intent / 短标题文案），
+ *   精确放行支付收银台并硬拦截容器内打开的修改/设置/重置密码、绑卡与实名页面。
  */
 public final class WeChatPayGuard {
 
-    /** 微信 8.0.x 实证支付收银台/转账/红包/小程序支付/零钱提现/零钱通支付宿主白名单。 */
+    /** 微信原生支付收银台/转账/红包/小程序支付/零钱提现/零钱通 Activity 白名单。 */
     private static final Set<String> PAY_ACTIVITY_SIMPLE_NAMES = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList(
                     // 通用收银台与密码验证支付
@@ -52,9 +53,23 @@ public final class WeChatPayGuard {
             ))
     );
 
-    /** 高危非支付密码操作页黑名单关键词（大小写不敏感）：任何模式下永久禁止自动填入！ */
-    private static final String[] EXCLUDED_SENSITIVE_KEYWORDS_LOWER = {
+    /**
+     * 微信 8.x Kinda 跨平台支付收银台容器 Activity（真机 8.0.79 实证：payDeskMain 跑在 UIPageFragmentActivity）。
+     * 命中此类容器时，须结合 pageContext 黑名单排除容器内非支付的改密/绑卡/实名页面。
+     */
+    private static final Set<String> KINDA_CONTAINER_SIMPLE_NAMES = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList(
+                    "UIPageFragmentActivity",
+                    "UIPageSheetActivity",
+                    "UIPageGenericActivity",
+                    "ModalFragmentActivity"
+            ))
+    );
+
+    /** 高危非支付密码操作页类名黑名单关键词（大小写不敏感）：任何模式下永久禁止自动填入！ */
+    private static final String[] EXCLUDED_ACTIVITY_KEYWORDS_LOWER = {
             "setpassword",
+            "setpwd",
             "resetpwd",
             "modifypwd",
             "pwdconfirm",
@@ -74,6 +89,33 @@ public final class WeChatPayGuard {
             "switchaccount"
     };
 
+    /** Kinda 容器内高危页面上下文黑名单（覆盖 Fragment 名、Kinda pageName 与中文标题文案）。 */
+    private static final String[] EXCLUDED_CONTEXT_KEYWORDS_LOWER = {
+            "setpassword",
+            "setpwd",
+            "resetpwd",
+            "modifypwd",
+            "changepwd",
+            "changepaypwd",
+            "forgetpwd",
+            "bindcard",
+            "unbindcard",
+            "realname",
+            "closeaccount",
+            "设置支付密码",
+            "修改支付密码",
+            "重置支付密码",
+            "忘记支付密码",
+            "找回支付密码",
+            "请再次输入以确认",
+            "设置新密码",
+            "添加银行卡",
+            "绑定银行卡",
+            "解绑银行卡",
+            "实名认证",
+            "注销微信支付"
+    };
+
     private static final int MAX_TRACKED_WINDOWS = 64;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -85,12 +127,32 @@ public final class WeChatPayGuard {
             return true;
         }
         String lower = activityClassName.trim().toLowerCase(Locale.ROOT);
-        for (String kw : EXCLUDED_SENSITIVE_KEYWORDS_LOWER) {
+        for (String kw : EXCLUDED_ACTIVITY_KEYWORDS_LOWER) {
             if (lower.contains(kw)) {
                 return true;
             }
         }
         return false;
+    }
+
+    public static boolean isExcludedSensitiveContext(String pageContext) {
+        if (pageContext == null || pageContext.isEmpty()) {
+            return false;
+        }
+        String lower = pageContext.toLowerCase(Locale.ROOT);
+        for (String kw : EXCLUDED_CONTEXT_KEYWORDS_LOWER) {
+            if (lower.contains(kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isKindaContainerActivity(String activityClassName) {
+        if (activityClassName == null || activityClassName.trim().isEmpty()) {
+            return false;
+        }
+        return KINDA_CONTAINER_SIMPLE_NAMES.contains(extractSimpleName(activityClassName));
     }
 
     public static boolean isWhitelistedPayActivity(String activityClassName) {
@@ -101,20 +163,30 @@ public final class WeChatPayGuard {
             return false;
         }
         String simple = extractSimpleName(activityClassName);
-        return PAY_ACTIVITY_SIMPLE_NAMES.contains(simple);
+        return PAY_ACTIVITY_SIMPLE_NAMES.contains(simple)
+                || KINDA_CONTAINER_SIMPLE_NAMES.contains(simple);
+    }
+
+    public static boolean canTriggerOnActivity(String activityClassName, boolean strictWhitelist) {
+        return canTriggerOnActivity(activityClassName, null, strictWhitelist);
     }
 
     /**
-     * 统一支付页门控入口（必须在触发 BiometricPrompt 与执行填入前强制调用）：
-     * 1. 空类名或命中敏感操作黑名单一律拒绝；
-     * 2. strictWhitelist == true（默认）：必须精确命中微信支付收银台白名单；
-     * 3. strictWhitelist == false：放行白名单以外的微信支付弹窗（仍强制遵守黑名单硬拒绝）。
+     * 统一支付页门控入口（必须在触发 BiometricPrompt 与执行填入前两次强制调用）：
+     * 1. 空类名、命中敏感 Activity 黑名单或命中敏感页面上下文黑名单一律拒绝；
+     * 2. strictWhitelist == true（默认）：必须精确命中微信原生支付白名单或 Kinda 收银台容器白名单；
+     * 3. strictWhitelist == false：放行其他支付弹窗（仍强制遵守类名+上下文双重黑名单）。
      */
-    public static boolean canTriggerOnActivity(String activityClassName, boolean strictWhitelist) {
+    public static boolean canTriggerOnActivity(String activityClassName,
+                                               String pageContext,
+                                               boolean strictWhitelist) {
         if (activityClassName == null || activityClassName.trim().isEmpty()) {
             return false;
         }
         if (isExcludedSensitiveActivity(activityClassName)) {
+            return false;
+        }
+        if (isExcludedSensitiveContext(pageContext)) {
             return false;
         }
         if (strictWhitelist) {

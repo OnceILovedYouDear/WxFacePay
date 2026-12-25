@@ -4,17 +4,22 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.EditText;
+import android.widget.TextView;
 
 import com.wxfacepay.BuildConfig;
 import com.wxfacepay.app.ConfigStore;
@@ -197,17 +202,15 @@ public final class WxFacePayModule extends XposedModule {
             }
             if (!keyboard.isAttachedToWindow()) return;
 
-            Activity activity = findActivity(keyboard.getContext());
-            if (activity == null) {
-                activity = findActivity(editText.getContext());
-            }
+            Activity activity = resolveHostActivity(keyboard, editText);
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 return;
             }
 
-            // 强制支付页白名单与高危改密/绑卡页黑名单双重校验！
+            // 强制支付页白名单（含微信 8.x Kinda 收银台容器）与高危改密/绑卡页双重上下文校验！
             String actName = activity.getClass().getName();
-            if (!WeChatPayGuard.canTriggerOnActivity(actName, cfg.strictWhitelist)) {
+            String pageContext = extractPageContext(activity);
+            if (!WeChatPayGuard.canTriggerOnActivity(actName, pageContext, cfg.strictWhitelist)) {
                 Log.d(TAG, "Blocked non-whitelisted activity: " + actName);
                 return;
             }
@@ -363,9 +366,9 @@ public final class WxFacePayModule extends XposedModule {
                 restoreKeyboard.run();
                 return;
             }
-            // 二次强检支付页白名单
+            // 二次强检支付页白名单与上下文黑名单
             if (!WeChatPayGuard.canTriggerOnActivity(
-                    activity.getClass().getName(), freshCfg.strictWhitelist)) {
+                    activity.getClass().getName(), extractPageContext(activity), freshCfg.strictWhitelist)) {
                 restoreKeyboard.run();
                 return;
             }
@@ -457,7 +460,7 @@ public final class WxFacePayModule extends XposedModule {
 
     private static boolean isTenpayPasswordEditText(EditText editText) {
         if (editText == null) return false;
-        if (!WxPayConstants.TENPAY_SECURE_EDIT_CLASS.equals(editText.getClass().getName())) {
+        if (!isInstanceOfClassName(editText.getClass(), WxPayConstants.TENPAY_SECURE_EDIT_CLASS)) {
             return false;
         }
         try {
@@ -466,6 +469,116 @@ public final class WxFacePayModule extends XposedModule {
             return state instanceof Enum && "PASSWORD".equals(((Enum<?>) state).name());
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static boolean isInstanceOfClassName(Class<?> cls, String targetName) {
+        Class<?> cur = cls;
+        int guard = 0;
+        while (cur != null && guard++ < 8) {
+            if (targetName.equals(cur.getName())) return true;
+            cur = cur.getSuperclass();
+        }
+        return false;
+    }
+
+    private static Activity resolveHostActivity(View keyboard, EditText editText) {
+        Activity act = findActivity(keyboard != null ? keyboard.getContext() : null);
+        if (act != null) return act;
+        act = findActivity(editText != null ? editText.getContext() : null);
+        if (act != null) return act;
+        // 兜底：反射微信 8.0.79 MyKeyboardWindow 私有字段 mUIContext
+        if (keyboard != null) {
+            try {
+                Field f = keyboard.getClass().getDeclaredField("mUIContext");
+                f.setAccessible(true);
+                Object ctxObj = f.get(keyboard);
+                if (ctxObj instanceof Context) {
+                    return findActivity((Context) ctxObj);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 提取宿主 Activity（尤其是微信 Kinda UIPageFragmentActivity）的轻量页面上下文，
+     * 供 WeChatPayGuard 拦截容器内的修改/设置/重置密码、绑卡与实名页面。
+     */
+    private static String extractPageContext(Activity activity) {
+        if (activity == null) return "";
+        StringBuilder sb = new StringBuilder(160);
+        try {
+            // 1. Kinda UIPageFragmentActivity.topShowFragment()
+            try {
+                Method topFragM = activity.getClass().getMethod("topShowFragment");
+                Object frag = topFragM.invoke(activity);
+                if (frag != null) {
+                    sb.append(frag.getClass().getName()).append(' ');
+                    try {
+                        Method getArgs = frag.getClass().getMethod("getArguments");
+                        Object args = getArgs.invoke(frag);
+                        if (args instanceof Bundle) {
+                            appendBundleShortStrings((Bundle) args, sb);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+
+            // 2. Intent extras 中常见页面名标识
+            Intent intent = activity.getIntent();
+            if (intent != null && intent.getExtras() != null) {
+                appendBundleShortStrings(intent.getExtras(), sb);
+            }
+
+            // 3. 轻量采样窗口前 80 个节点中的短标题文案（不读密码框本身）
+            Window win = activity.getWindow();
+            View decor = win != null ? win.getDecorView() : null;
+            if (decor != null) {
+                collectShortTitleTexts(decor, sb, new int[]{0});
+            }
+        } catch (Throwable ignored) {
+        }
+        return sb.toString();
+    }
+
+    private static void appendBundleShortStrings(Bundle bundle, StringBuilder sb) {
+        try {
+            int count = 0;
+            for (String key : bundle.keySet()) {
+                if (++count > 16 || sb.length() > 512) break;
+                Object val = bundle.get(key);
+                if (val instanceof String) {
+                    String s = (String) val;
+                    if (!s.isEmpty() && s.length() <= 64) {
+                        sb.append(key).append('=').append(s).append(' ');
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void collectShortTitleTexts(View view, StringBuilder sb, int[] visited) {
+        if (view == null || visited[0] >= 80 || sb.length() > 640) return;
+        visited[0]++;
+        if (view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof TextView && !(view instanceof EditText)) {
+            CharSequence cs = ((TextView) view).getText();
+            if (cs != null && cs.length() >= 2 && cs.length() <= 24) {
+                sb.append(cs).append(' ');
+            }
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            int n = vg.getChildCount();
+            for (int i = 0; i < n && visited[0] < 80 && sb.length() <= 640; i++) {
+                collectShortTitleTexts(vg.getChildAt(i), sb, visited);
+            }
         }
     }
 
